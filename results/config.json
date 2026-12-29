@@ -4,12 +4,12 @@
   "total_timesteps": 200000,
   "n_envs": 2,
   "n_steps": 512,
-  "batch_size": 64,
-  "n_epochs": 6,
+  "batch_size": 128,
+  "n_epochs": 5,
   "learning_rate_start": 0.0005,
   "learning_rate_end": 5e-05,
-  "ent_coef": 0.001,
-  "log_std_init": -1.0,
+  "ent_coef": 0.002,
+  "log_std_init": -0.5,
   "net_arch": [
     128,
     128
@@ -17,8 +17,8 @@
   "activation": "Tanh",
   "vec_normalize": true,
   "seed": 42,
-  "wall_time_sec": 351.24,
-  "avg_fps": 569.4,
+  "wall_time_sec": 264.02,
+  "avg_fps": 757.5,
   "obs_dim": 403,
   "act_dim": 80,
   "mid_checkpoint_step": 100000

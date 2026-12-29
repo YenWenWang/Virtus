@@ -32,6 +32,7 @@ class TrainRequest(BaseModel):
     lr: float = Field(default=5e-4, gt=1e-6, lt=1e-1)
     n_steps: int = Field(default=512, ge=128, le=4096)
     seed: int = Field(default=42)
+    resume: bool = Field(default=True)
 
 
 def _run_pipeline(req: TrainRequest):
@@ -47,6 +48,7 @@ def _run_pipeline(req: TrainRequest):
                 "--n-steps", str(req.n_steps),
                 "--seed", str(req.seed),
                 "--out", str(RESULTS_DIR),
+                *(["--resume", str(RESULTS_DIR / "checkpoints" / "final")] if req.resume and (RESULTS_DIR / "checkpoints" / "final" / "ppo_model.zip").exists() else []),
             ],
             cwd=str(BASE_DIR),
         )

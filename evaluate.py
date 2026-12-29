@@ -165,7 +165,8 @@ def run_rollouts(env_id: str, res_dir: Path, seeds: List[int]) -> None:
 
 
 def run_render(env_id: str, res_dir: Path, frame_size: Tuple[int, int] = (400, 304)) -> None:
-    os.environ["MUJOCO_GL"] = "osmesa"
+    if sys.platform.startswith("linux"):
+        os.environ.setdefault("MUJOCO_GL", "osmesa")
     import imageio.v2 as imageio
     import mujoco
     from myosuite import make_env
@@ -288,7 +289,8 @@ def main():
             check=True,
         )
         env = dict(os.environ)
-        env["MUJOCO_GL"] = "osmesa"
+        if sys.platform.startswith("linux"):
+            env.setdefault("MUJOCO_GL", "osmesa")
         subprocess.run(
             [sys.executable, __file__, "--results-dir", str(res_dir), "--env", args.env, "--phase", "render"],
             check=True,

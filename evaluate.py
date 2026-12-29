@@ -2,8 +2,8 @@
 """
 MyoSuite Walking Evaluator & MuJoCo Video/Frame Exporter.
 Uses a clean two-phase pipeline (rollout with PyTorch/SB3, then offscreen
-MuJoCo OSMesa rendering) to evaluate Untrained, Mid-Training, and Trained
-PPO checkpoints on myoLegWalk-v0 and export real telemetry, frames, and MP4.
+MuJoCo rendering) to evaluate Baseline/Pretrained, Mid-Training, and Final
+checkpoints (PPO / SAC / TD3) and export real telemetry, frames, and MP4.
 """
 
 import argparse
@@ -11,10 +11,11 @@ import base64
 import io
 import json
 import os
+import re
 import subprocess
 import sys
 from pathlib import Path
-from typing import Any, Dict, List, Tuple
+from typing import Any, Dict, List, Optional, Tuple
 
 import numpy as np
 
@@ -40,33 +41,103 @@ def map_muscle_groups(model) -> Dict[str, List[int]]:
     return groups
 
 
+def _has_model_file(ckpt_dir: Optional[Path]) -> bool:
+    if ckpt_dir is None or not ckpt_dir.exists():
+        return False
+    return (ckpt_dir / "model.zip").exists() or (ckpt_dir / "ppo_model.zip").exists()
+
+
+def _discover_checkpoints(res_dir: Path, cfg: Dict[str, Any]) -> List[Tuple[str, str, Path]]:
+    """Discover (baseline, mid, final) checkpoint dirs for fresh, resumed, time-limited, or pretrained-only runs."""
+    ckpt_root = res_dir / "checkpoints"
+    numeric_ckpts: List[Tuple[int, Path]] = []
+    if ckpt_root.exists():
+        for p in ckpt_root.iterdir():
+            if p.is_dir() and _has_model_file(p):
+                m = re.fullmatch(r"ckpt_(\d+)", p.name)
+                if m:
+                    numeric_ckpts.append((int(m.group(1)), p))
+    numeric_ckpts.sort(key=lambda t: t[0])
+
+    ckpt0 = ckpt_root / "ckpt_0"
+    pretrained = ckpt_root / "pretrained"
+    final_dir = ckpt_root / "final"
+    resumed_from = Path(cfg["resumed_from"]) if cfg.get("resumed_from") else None
+
+    # 1. Final checkpoint
+    if _has_model_file(final_dir):
+        total_steps = cfg.get("total_timesteps")
+        final_label = f"Trained ({total_steps:,} steps)" if isinstance(total_steps, int) else "Trained (Final)"
+        final_choice = (final_label, final_dir)
+    elif _has_model_file(pretrained):
+        final_choice = ("Pretrained (HF)", pretrained)
+    elif numeric_ckpts:
+        step_n, p = numeric_ckpts[-1]
+        final_choice = (f"Checkpoint ({step_n:,} steps)", p)
+    else:
+        raise FileNotFoundError(f"No valid checkpoints found under {ckpt_root}")
+
+    # 2. Baseline checkpoint
+    if _has_model_file(ckpt0):
+        base_choice = ("Untrained (Step 0)", ckpt0)
+    elif _has_model_file(pretrained):
+        base_choice = ("Pretrained (Start)", pretrained)
+    elif _has_model_file(resumed_from):
+        base_choice = (f"Resumed ({resumed_from.name})", resumed_from)
+    elif numeric_ckpts:
+        step_n, p = numeric_ckpts[0]
+        base_choice = (f"Start ({step_n:,} steps)", p)
+    else:
+        base_choice = final_choice
+
+    # 3. Mid checkpoint
+    mid_step = cfg.get("mid_checkpoint_step")
+    mid_candidate = ckpt_root / f"ckpt_{mid_step}" if mid_step is not None else None
+    nonzero_ckpts = [(n, p) for n, p in numeric_ckpts if n > 0]
+    if _has_model_file(mid_candidate):
+        mid_choice = (f"Mid-Training ({mid_step:,} steps)", mid_candidate)
+    elif nonzero_ckpts:
+        mid_n, mid_p = nonzero_ckpts[len(nonzero_ckpts) // 2]
+        mid_choice = (f"Mid-Training ({mid_n:,} steps)", mid_p)
+    else:
+        mid_choice = base_choice
+
+    return [
+        ("baseline", base_choice[0], base_choice[1]),
+        ("mid", mid_choice[0], mid_choice[1]),
+        ("final", final_choice[0], final_choice[1]),
+    ]
+
+
 def run_rollouts(env_id: str, res_dir: Path, seeds: List[int]) -> None:
     import mujoco
     from myosuite import make_env
-    from stable_baselines3 import PPO
+    from stable_baselines3 import PPO, SAC, TD3
+    ALGO_MAP = {"ppo": PPO, "sac": SAC, "td3": TD3}
     from stable_baselines3.common.vec_env import DummyVecEnv, VecNormalize
 
-    with open(res_dir / "config.json") as f:
-        cfg = json.load(f)
-    mid_step = cfg["mid_checkpoint_step"]
-
-    checkpoints = [
-        ("baseline", "Untrained (Step 0)", res_dir / "checkpoints" / "ckpt_0"),
-        ("mid", f"Mid-Training ({mid_step:,} steps)", res_dir / "checkpoints" / f"ckpt_{mid_step}"),
-        ("final", f"Trained ({cfg['total_timesteps']:,} steps)", res_dir / "checkpoints" / "final"),
-    ]
+    cfg_path = res_dir / "config.json"
+    cfg = json.loads(cfg_path.read_text()) if cfg_path.exists() else {}
+    checkpoints = _discover_checkpoints(res_dir, cfg)
 
     rollout_bundle: Dict[str, Any] = {}
 
     for key, label, ckpt_dir in checkpoints:
-        print(f"[Rollout] Evaluating {label}...", flush=True)
+        print(f"[Rollout] Evaluating {label} ({ckpt_dir})...", flush=True)
         vec = DummyVecEnv([lambda: make_env(env_id)])
         vn_path = ckpt_dir / "vec_normalize.pkl"
         if vn_path.exists():
             vec = VecNormalize.load(str(vn_path), vec)
             vec.training = False
             vec.norm_reward = False
-        model = PPO.load(str(ckpt_dir / "ppo_model"), device="cpu")
+        meta_p = ckpt_dir / "meta.json"
+        algo_key = (
+            json.loads(meta_p.read_text()).get("algo", cfg.get("algo_key", "ppo")).lower()
+            if meta_p.exists()
+            else cfg.get("algo_key", "ppo").lower()
+        )
+        model_stem = ckpt_dir / ("model" if (ckpt_dir / "model.zip").exists() else "ppo_model")
+        model = ALGO_MAP.get(algo_key, PPO).load(str(model_stem), device="cpu")
 
         base_env = vec.venv.envs[0]
         u = base_env.unwrapped

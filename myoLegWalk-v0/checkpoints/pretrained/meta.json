@@ -1,0 +1,24 @@
+{
+  "algo": "ppo",
+  "source_repo": "myohub/myosuite-3-baselines",
+  "source_env": "myoLegWalk-v0",
+  "source_file": "checkpoints/myoLegWalk-v0/model_2056.pt",
+  "pretrained_steps": 404422656,
+  "net_arch": {
+    "pi": [
+      128,
+      128,
+      128,
+      128
+    ],
+    "vf": [
+      256,
+      256,
+      256,
+      256
+    ]
+  },
+  "activation": "ELU",
+  "manifest_success_percent": 96.9,
+  "manifest_myosuite_version": "3.2.0"
+}

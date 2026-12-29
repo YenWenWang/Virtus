@@ -1,0 +1,17 @@
+[
+  {
+    "timesteps": 8192,
+    "elapsed_sec": 5.03,
+    "fps": 1627.9,
+    "ep_rew_mean": 2986.505,
+    "ep_len_mean": 245.71,
+    "ep_len_max": 344,
+    "mean_vel_y": 1.2009,
+    "mean_height": 0.9522,
+    "vel_reward": 1.7388,
+    "ref_rot": 0.6614,
+    "joint_angle_rew": 0.4749,
+    "cyclic_hip": 0.4959,
+    "act_mag": 0.0645
+  }
+]

@@ -1,0 +1,30 @@
+{
+  "env_id": "myoLegWalk-v0",
+  "algorithm": "PPO (Stable-Baselines3)",
+  "algo_key": "ppo",
+  "total_timesteps": 8192,
+  "n_envs": 4,
+  "vec_env": "dummy",
+  "n_steps": 2048,
+  "buffer_size": null,
+  "optimize_memory": null,
+  "batch_size": 256,
+  "n_epochs": 6,
+  "learning_rate_start": 0.0001,
+  "learning_rate_end": 0.0001,
+  "ent_coef": 0.003,
+  "log_std_init": -0.5,
+  "net_arch": [
+    256,
+    256
+  ],
+  "activation": "Tanh",
+  "vec_normalize": true,
+  "seed": 42,
+  "wall_time_sec": 5.94,
+  "avg_fps": 336.7,
+  "obs_dim": 403,
+  "act_dim": 80,
+  "mid_checkpoint_step": 1000,
+  "resumed_from": "myoLegWalk-v0/checkpoints/pretrained"
+}
